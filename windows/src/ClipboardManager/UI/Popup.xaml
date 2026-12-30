@@ -1,0 +1,203 @@
+﻿<Window x:ClassModifier="internal" x:Class="ClipboardManager.UI.Popup"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Title="Clipboard history" Width="820" Height="600" MinWidth="480" MinHeight="320"
+ ShowInTaskbar="False" Topmost="True" WindowStyle="None" ResizeMode="CanResize"
+ AllowsTransparency="True" Background="Transparent" Foreground="{DynamicResource Ink}" FontFamily="Segoe UI" FontSize="15" TextOptions.TextFormattingMode="Display" UseLayoutRounding="True"
+ PreviewKeyDown="Keys" Closing="ClosingWindow">
+ <WindowChrome.WindowChrome>
+  <WindowChrome CaptionHeight="0" ResizeBorderThickness="4" GlassFrameThickness="0" CornerRadius="10" UseAeroCaptionButtons="False"/>
+ </WindowChrome.WindowChrome>
+ <Window.Resources>
+  <SolidColorBrush x:Key="CanvasBrush" Color="#F0FFFFFF"/>
+  <SolidColorBrush x:Key="Surface" Color="#FFFFFF"/>
+  <SolidColorBrush x:Key="Ink" Color="#202126"/>
+  <SolidColorBrush x:Key="Muted" Color="#595D69"/>
+  <SolidColorBrush x:Key="Line" Color="#E3E6EC"/>
+  <SolidColorBrush x:Key="Accent" Color="#2860FF"/>
+  <SolidColorBrush x:Key="Selection" Color="#EDF3FF"/>
+  <SolidColorBrush x:Key="Hover" Color="#F3F4F6"/>
+  <Style TargetType="Button">
+   <Setter Property="Background" Value="{DynamicResource Surface}"/>
+   <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+   <Setter Property="BorderBrush" Value="{DynamicResource Line}"/>
+   <Setter Property="Margin" Value="4,0,0,0"/>
+   <Setter Property="Padding" Value="10,6"/>
+   <Setter Property="Template">
+    <Setter.Value><ControlTemplate TargetType="Button">
+     <Border Background="{TemplateBinding Background}" CornerRadius="7" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" Padding="{TemplateBinding Padding}">
+      <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+     </Border>
+     <ControlTemplate.Triggers>
+      <Trigger Property="IsMouseOver" Value="True"><Setter Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+      <Trigger Property="IsKeyboardFocused" Value="True"><Setter Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+      <Trigger Property="IsPressed" Value="True"><Setter Property="Opacity" Value="0.72"/></Trigger>
+      <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.5"/></Trigger>
+     </ControlTemplate.Triggers>
+    </ControlTemplate></Setter.Value>
+   </Setter>
+  </Style>
+  <Style x:Key="Tab" TargetType="RadioButton">
+   <Setter Property="Margin" Value="0,0,24,0"/>
+   <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
+   <Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="Template">
+    <Setter.Value><ControlTemplate TargetType="RadioButton">
+     <Border x:Name="Underline" Background="Transparent" BorderThickness="0,0,0,3" Height="41" Padding="0,0,0,1">
+      <ContentPresenter VerticalAlignment="Center"/>
+     </Border>
+     <ControlTemplate.Triggers>
+      <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="{DynamicResource Accent}"/></Trigger>
+      <Trigger Property="IsChecked" Value="True">
+       <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+       <Setter Property="FontWeight" Value="SemiBold"/>
+       <Setter TargetName="Underline" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+      </Trigger>
+     </ControlTemplate.Triggers>
+    </ControlTemplate></Setter.Value>
+   </Setter>
+  </Style>
+  <Style x:Key="Quiet" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+   <Setter Property="Background" Value="Transparent"/>
+   <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
+   <Setter Property="BorderBrush" Value="Transparent"/>
+   <Setter Property="Padding" Value="5,3"/>
+   <Setter Property="Margin" Value="0"/>
+   <Setter Property="Cursor" Value="Hand"/>
+  </Style>
+ </Window.Resources>
+ <Border BorderThickness="1" CornerRadius="12" BorderBrush="{DynamicResource Line}" Background="{DynamicResource CanvasBrush}">
+ <Grid>
+  <Grid.RowDefinitions>
+   <RowDefinition Height="58"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+   <RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+  </Grid.RowDefinitions>
+  <Grid Margin="20,0,12,0" Background="Transparent" MouseLeftButtonDown="DragHeader">
+   <Grid.ColumnDefinitions><ColumnDefinition Width="28"/><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+   <Path Stroke="{DynamicResource Muted}" StrokeThickness="1.45" VerticalAlignment="Center" Data="M 13,7 A 6,6 0 1 1 1,7 A 6,6 0 1 1 13,7 M 11,11 L 16,16"/>
+   <TextBox Grid.Column="1" x:Name="Search" AutomationProperties.Name="Search clipboard" VerticalContentAlignment="Center" BorderThickness="0" Background="Transparent" Foreground="{DynamicResource Ink}" FontSize="17" TextChanged="SearchChanged" Margin="0,10"/>
+   <TextBlock Grid.Column="1" x:Name="Placeholder" Text="Search clipboard" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" Margin="3,0" FontSize="17" IsHitTestVisible="False"/>
+   <Button Grid.Column="2" x:Name="Options" Style="{StaticResource Quiet}" Content="•••" FontSize="13" Width="32" Height="30" AutomationProperties.Name="Settings" ToolTip="Settings and capture controls" Click="ToggleOptions"/>
+   <Button Grid.Column="3" Style="{StaticResource Quiet}" Width="28" Height="30" ToolTip="Close (Esc)" AutomationProperties.Name="Close history" Click="ClosePopup">
+    <Path Data="M1,1 L11,11 M1,11 L11,1" Stroke="{DynamicResource Muted}" StrokeThickness="1.3"/>
+   </Button>
+  </Grid>
+  <Grid Grid.Row="1" Background="Transparent" MouseLeftButtonDown="DragHeader">
+   <Border BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1"/>
+   <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" Margin="20,0,0,0">
+    <RadioButton x:Name="AllTab" Style="{StaticResource Tab}" Content="All" IsChecked="True" Checked="FilterChanged"/>
+    <RadioButton x:Name="TextTab" Style="{StaticResource Tab}" Content="Text" Checked="FilterChanged"/>
+    <RadioButton x:Name="ImagesTab" Style="{StaticResource Tab}" Content="Images" Checked="FilterChanged"/>
+    <RadioButton x:Name="LinksTab" Style="{StaticResource Tab}" Content="Links" Checked="FilterChanged"/>
+   </StackPanel>
+   <Button HorizontalAlignment="Right" Margin="0,0,14,0" VerticalAlignment="Center" FontSize="13" x:Name="PauseButton" Click="TogglePause" Style="{StaticResource Quiet}"/>
+  </Grid>
+  <WrapPanel x:Name="Preferences" Grid.Row="2" Visibility="Collapsed" Margin="18,10">
+   <TextBlock Text="Shortcut" VerticalAlignment="Center" Foreground="{DynamicResource Muted}"/>
+   <TextBox x:Name="Shortcut" Width="130" Margin="8,0,0,0" VerticalContentAlignment="Center" Padding="6,3" AutomationProperties.Name="Shortcut" ToolTip="Ctrl or Alt, optional Shift, then a letter or digit"/>
+   <Button Content="Save" Click="SaveShortcut"/>
+   <CheckBox Name="PlainDefault" Margin="10,0" VerticalAlignment="Center" Content="Plain text first" Click="SaveMode"/>
+   <Button Content="Clear history" Click="ClearHistory"/>
+   <Button Content="Exit" Click="Exit"/>
+  </WrapPanel>
+  <Grid Grid.Row="3">
+   <ListBox x:Name="Rows" BorderThickness="0" Background="Transparent" Foreground="{DynamicResource Ink}" Padding="0,6,0,0"
+     ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.ScrollChanged="Scrolled" VirtualizingPanel.VirtualizationMode="Recycling"
+     VirtualizingPanel.ScrollUnit="Pixel" SelectionChanged="Selection" AutomationProperties.Name="Clipboard history">
+    <ListBox.Resources>
+     <Style TargetType="ScrollBar">
+      <Setter Property="Width" Value="13"/>
+      <Setter Property="Template">
+       <Setter.Value><ControlTemplate TargetType="ScrollBar">
+        <Track x:Name="PART_Track" IsDirectionReversed="True" Margin="2,5" Orientation="Vertical">
+         <Track.DecreaseRepeatButton><RepeatButton Command="ScrollBar.PageUpCommand" Opacity="0"/></Track.DecreaseRepeatButton>
+         <Track.Thumb><Thumb><Thumb.Template><ControlTemplate TargetType="Thumb"><Border Background="{DynamicResource Muted}" Opacity=".64" CornerRadius="5" Margin="0,1"/></ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
+         <Track.IncreaseRepeatButton><RepeatButton Command="ScrollBar.PageDownCommand" Opacity="0"/></Track.IncreaseRepeatButton>
+        </Track>
+       </ControlTemplate></Setter.Value>
+      </Setter>
+     </Style>
+    </ListBox.Resources>
+    <ListBox.ItemContainerStyle>
+     <Style TargetType="ListBoxItem">
+      <EventSetter Event="MouseLeftButtonUp" Handler="RowClicked"/>
+      <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+      <Setter Property="Template"><Setter.Value>
+       <ControlTemplate TargetType="ListBoxItem">
+        <Grid Margin="8,0,7,1">
+         <Border x:Name="Row" Background="Transparent" CornerRadius="10" Padding="13,11">
+          <ContentPresenter/>
+         </Border>
+         <Border x:Name="Stripe" Width="2" Margin="0,8" HorizontalAlignment="Left" CornerRadius="1"/>
+        </Grid>
+        <ControlTemplate.Triggers>
+         <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Row" Property="Background" Value="{DynamicResource Hover}"/></Trigger>
+         <Trigger Property="IsSelected" Value="True">
+          <Setter TargetName="Row" Property="Background" Value="{DynamicResource Selection}"/>
+          <Setter TargetName="Stripe" Property="Background" Value="{DynamicResource Accent}"/>
+         </Trigger>
+        </ControlTemplate.Triggers>
+       </ControlTemplate>
+      </Setter.Value></Setter>
+     </Style>
+    </ListBox.ItemContainerStyle>
+    <ListBox.ItemTemplate><DataTemplate>
+     <Grid>
+      <Grid.ColumnDefinitions><ColumnDefinition Width="28"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+      <Path x:Name="Icon" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="0,4,0,0" Stroke="{DynamicResource Muted}" StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M1,1 H15 M1,6 H10 M1,11 H14"/>
+      <DockPanel Grid.Column="1" Margin="0,0,12,0">
+       <Border x:Name="Tile" Visibility="Collapsed" Width="80" Height="52" Background="{DynamicResource Surface}" CornerRadius="6" BorderBrush="{DynamicResource Line}" BorderThickness="1" Padding="3" Margin="0,0,12,0">
+        <Image Stretch="Uniform" Loaded="ThumbnailLoaded" DataContextChanged="ThumbnailChanged"/>
+       </Border>
+       <StackPanel VerticalAlignment="Center">
+       <TextBlock x:Name="Body" Text="{Binding Text}" MaxHeight="63" LineHeight="21" LineStackingStrategy="BlockLineHeight" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"/>
+       <TextBlock x:Name="Address" Text="{Binding Preview}" Visibility="Collapsed" Foreground="{DynamicResource Muted}" TextTrimming="CharacterEllipsis" LineHeight="21"/>
+       <TextBlock x:Name="Dimensions" Text="{Binding Dimensions}" Foreground="{DynamicResource Muted}" Visibility="Collapsed"/>
+       </StackPanel>
+      </DockPanel>
+      <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Top" Margin="0,2,0,0" TextElement.FontSize="13" TextElement.Foreground="{DynamicResource Muted}">
+       <TextBlock MaxWidth="132" Text="{Binding AppName}" TextTrimming="CharacterEllipsis"/>
+       <TextBlock Margin="9,0,0,0" Text="{Binding Age}"/>
+      </StackPanel>
+     </Grid>
+     <DataTemplate.Triggers>
+      <DataTrigger Binding="{Binding Rich}" Value="True">
+       <Setter TargetName="Icon" Property="Data" Value="M1,1 H15 M8,1 V13 M4,13 H12 M1,1 V4 M15,1 V4"/>
+      </DataTrigger>
+      <DataTrigger Binding="{Binding IsImage}" Value="True">
+       <Setter TargetName="Icon" Property="Data" Value="M1,1 H16 V14 H1 Z M1,11 L6,6 L11,11 L13,9 L16,12 M11,4 A1,1 0 1 1 11,6 A1,1 0 1 1 11,4"/>
+       <Setter TargetName="Tile" Property="Visibility" Value="Visible"/>
+       <Setter TargetName="Dimensions" Property="Visibility" Value="Visible"/>
+      </DataTrigger>
+      <DataTrigger Binding="{Binding IsCode}" Value="True">
+       <Setter TargetName="Icon" Property="Data" Value="M5,1 L1,6 L5,11 M11,1 L15,6 L11,11"/>
+       <Setter TargetName="Body" Property="FontFamily" Value="Cascadia Mono, Consolas"/>
+       <Setter TargetName="Body" Property="FontSize" Value="14"/>
+      </DataTrigger>
+      <DataTrigger Binding="{Binding IsLink}" Value="True">
+       <Setter TargetName="Icon" Property="Data" Value="M6,5 L9,2 A3.6,3.6 0 0 1 14,7 L11,10 M10,9 L7,12 A3.6,3.6 0 0 1 2,7 L5,4 M5,10 L11,4"/>
+       <Setter TargetName="Address" Property="Visibility" Value="Visible"/>
+      </DataTrigger>
+     </DataTemplate.Triggers>
+    </DataTemplate></ListBox.ItemTemplate>
+   </ListBox>
+   <TextBlock x:Name="Empty" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource Muted}" IsHitTestVisible="False"/>
+  </Grid>
+  <DockPanel x:Name="Feedback" Grid.Row="4" Margin="20,4">
+   <Button x:Name="UndoButton" DockPanel.Dock="Right" Visibility="Collapsed" Content="Undo" Click="Undo"/>
+   <TextBlock x:Name="Status" TextWrapping="Wrap" Foreground="{DynamicResource Accent}" VerticalAlignment="Center"/>
+  </DockPanel>
+  <Border Grid.Row="5" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="14,7">
+   <DockPanel TextElement.FontSize="13">
+    <Button DockPanel.Dock="Right" x:Name="DeleteButton" Style="{StaticResource Quiet}" Content="Delete" Click="DeleteSelected"/>
+    <WrapPanel>
+     <Button Style="{StaticResource Quiet}" x:Name="PasteButton" Click="PasteSelected"><TextBlock><Bold>Enter</Bold> <Run x:Name="PrimaryLabel" Text="Paste"/></TextBlock></Button>
+     <Button x:Name="Alternate" Style="{StaticResource Quiet}" Margin="16,0,0,0" Click="PasteSelected"><TextBlock><Bold>Shift + Enter</Bold> <Run x:Name="AltLabel" Text="Plain text"/></TextBlock></Button>
+     <Button Style="{StaticResource Quiet}" Margin="16,0,0,0" Click="PreviewSelected" IsEnabled="{Binding IsEnabled, ElementName=PasteButton}"><TextBlock><Bold>Space</Bold> Preview</TextBlock></Button>
+     <Button Style="{StaticResource Quiet}" Margin="16,0,0,0" Click="ClosePopup"><TextBlock><Bold>Esc</Bold> Close</TextBlock></Button>
+    </WrapPanel>
+   </DockPanel>
+  </Border>
+ </Grid>
+ </Border>
+</Window>
