@@ -112,10 +112,8 @@ internal sealed class Desktop : IDisposable
                 {
                     if (IsClipboardFormatAvailable(png))
                         content=new Content("",Png:ReadBytes(png,Pictures.MaxBytes));
-                    else if (IsClipboardFormatAvailable(8))
-                        content=new Content("",Dib:ReadBytes(8,Pictures.MaxBytes));
-                    else if (IsClipboardFormatAvailable(17)) // CF_DIBV5
-                        content=new Content("",Dib:ReadBytes(17,Pictures.MaxBytes));
+                    else if (Pictures.ReadDib(format=>ReadBytes(format,Pictures.MaxBytes)) is { } dib)
+                        content=new Content("",Dib:dib);
                 }
             }
             catch (InvalidDataException)

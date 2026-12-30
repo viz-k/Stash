@@ -77,10 +77,9 @@ internal sealed class History(string path, TimeProvider clock) : IAsyncDisposabl
         byte[]? thumb=null;
         if (png!=null)
         {
-            var image=Pictures.Decode(png);
-            width=image.PixelWidth;
-            height=image.PixelHeight;
-            thumb=Pictures.Encode(Pictures.Decode(png,128));
+            var thumbnail=Pictures.Decode(png,128,out var original);
+            (width,height)=original;
+            thumb=Pictures.Encode(thumbnail);
         }
         var htmlId=blobs.Save(item.Html);
         var rtfId=blobs.Save(item.Rtf);

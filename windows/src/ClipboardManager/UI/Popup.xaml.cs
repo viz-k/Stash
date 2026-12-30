@@ -249,7 +249,7 @@ internal partial class Popup : Window, IDisposable
         if (Rows.SelectedItem is not Entry entry) return;
         try
         {
-            var item=await store.Fetch(entry.Id);
+            var item=await store.Fetch(entry.Id,plain:!entry.IsImage);
             if (item==null) { Refresh(); return; }
             FrameworkElement view;
             if (item.Png!=null)
