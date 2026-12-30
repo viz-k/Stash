@@ -33,6 +33,7 @@ internal sealed class Desktop : IDisposable
     public event Action<Content,string,long>? Captured;
     public event Action<nint>? Open;
     public event Action<string>? Notice;
+    internal event Action<string>? CaptureStatus;
 
     public Desktop()
     {
@@ -78,29 +79,42 @@ internal sealed class Desktop : IDisposable
             var sequence = GetClipboardSequenceNumber();
             if (sequence == 0 || sequence == latest || sequence == own) return 0;
             latest = sequence;
-            _ = Snapshot(sequence,generation,DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+            CaptureStatus?.Invoke("update received");
+            _ = Snapshot(sequence,GetClipboardOwner(),generation,DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
         }
         return 0;
     }
 
-    async Task Snapshot(uint sequence,int epoch,long created)
+    internal static bool CurrentUpdate(uint requested,uint newest,uint current,uint selfWrite,
+        nint initialOwner,nint currentOwner) =>
+        requested==newest && current!=0 && current!=selfWrite &&
+        (current==requested || (initialOwner!=0 && initialOwner==currentOwner));
+
+    async Task Snapshot(uint sequence,nint initialOwner,int epoch,long created)
     {
         // OLE can notify listeners between SetClipboard and FlushClipboard.
         // Give the owner a chance to finish publishing before opening the clipboard.
         foreach (int wait in new[] { 15,35,80,150 })
         {
             await Task.Delay(wait);
-            if (stopped || Paused || generation != epoch || sequence != GetClipboardSequenceNumber()) return;
+            if (stopped || Paused || generation != epoch || sequence != latest) return;
             if (!OpenClipboard(window.Handle)) continue;
             Content? content = null;
             string? source = null;
             try
             {
-                if (sequence != GetClipboardSequenceNumber() ||
-                    IsClipboardFormatAvailable(excluded) || IsClipboardFormatAvailable(self) ||
-                    Denied(history) || Denied(cloud)) return;
-                GetWindowThreadProcessId(GetClipboardOwner(),out uint pid);
-                if (pid == 0 || pid == Environment.ProcessId) return;
+                // Another reader may have triggered delayed rendering during the wait.
+                // Reconcile only under the lock, before checking privacy on current data.
+                var owner=GetClipboardOwner();
+                var current=GetClipboardSequenceNumber();
+                if (!CurrentUpdate(sequence,latest,current,own,initialOwner,owner))
+                { CaptureStatus?.Invoke("superseded update"); return; }
+                if (current!=sequence) CaptureStatus?.Invoke("sequence advanced under same owner");
+                var reason=BlockedByMarker();
+                if (reason!=null) { CaptureStatus?.Invoke(reason); return; }
+                GetWindowThreadProcessId(owner,out uint pid);
+                if (pid == 0 || pid == Environment.ProcessId)
+                { CaptureStatus?.Invoke("unknown or local owner"); return; }
                 using var process = Process.GetProcessById((int)pid);
                 source = process.ProcessName;
                 if (IsClipboardFormatAvailable(13))
@@ -115,13 +129,24 @@ internal sealed class Desktop : IDisposable
                     else if (Pictures.ReadDib(format=>ReadBytes(format,Pictures.MaxBytes)) is { } dib)
                         content=new Content("",Dib:dib);
                 }
+                // Delayed rendering can advance the sequence while we hold the
+                // clipboard open. No other writer can open it until CloseClipboard.
+                if (content!=null && GetWindowThreadProcessId(GetClipboardOwner(),out uint finalPid)!=0 &&
+                    finalPid==pid && epoch==generation)
+                {
+                    sequence=GetClipboardSequenceNumber();
+                    if (sequence==0 || sequence==own) return;
+                    latest=sequence;
+                }
+                else { CaptureStatus?.Invoke(content==null ? "no supported format" : "owner changed"); return; }
             }
             catch (InvalidDataException)
             {
                 Notice?.Invoke("Unsupported or oversized copy. Text limit 10 MB, image input limit 128 MiB.");
                 return;
             }
-            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or Win32Exception) { return; }
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or Win32Exception)
+            { CaptureStatus?.Invoke("owner unavailable"); return; }
             finally { CloseClipboard(); }
             if (content != null && source != null && !Paused && epoch == generation &&
                 sequence == GetClipboardSequenceNumber()) Captured?.Invoke(content,source,created);
@@ -167,14 +192,21 @@ internal sealed class Desktop : IDisposable
         finally { GlobalUnlock(handle); }
     }
 
-    static bool Denied(uint format)
+    string? BlockedByMarker()
     {
-        if (!IsClipboardFormatAvailable(format)) return false;
+        if (IsClipboardFormatAvailable(excluded)) return "ExcludeClipboardContentFromMonitorProcessing";
+        if (IsClipboardFormatAvailable(self)) return "Stash self-write marker";
+        return Denial(history,"CanIncludeInClipboardHistory") ?? Denial(cloud,"CanUploadToCloudClipboard");
+    }
+
+    static string? Denial(uint format,string name)
+    {
+        if (!IsClipboardFormatAvailable(format)) return null;
         nint h = GetClipboardData(format);
-        if (GlobalSize(h) < 4) return true;
+        if (GlobalSize(h) < 4) return name+" unreadable";
         nint p = GlobalLock(h);
-        if (p == 0) return true;
-        try { return Marshal.ReadInt32(p) != 1; }
+        if (p == 0) return name+" locked";
+        try { return Marshal.ReadInt32(p) switch { 1=>null, 0=>name+" denied", _=>name+" invalid" }; }
         finally { GlobalUnlock(h); }
     }
 

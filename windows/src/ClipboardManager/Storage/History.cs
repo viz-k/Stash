@@ -66,7 +66,8 @@ internal sealed class History(string path, TimeProvider clock) : IAsyncDisposabl
 
     internal Task<bool> Capture(Content item,string source,long created) => Work(db =>
     {
-        if (created <= Now-Policy.Week || !item.Safe(source)) return false;
+        if (created <= Now-Policy.Week || item.ForStorage(source) is not Content screened) return false;
+        item=screened;
         var png=item.Png ?? (item.Dib==null ? null : Pictures.FromDib(item.Dib));
         if (png==null && item.Html==null && item.Rtf==null)
         {

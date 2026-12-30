@@ -54,12 +54,19 @@ internal static class Policy
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking,
         TimeSpan.FromMilliseconds(400));
 
-    internal static bool Allowed(string text, string source, bool rich=false)
+    internal enum Decision { Reject, CardPattern, Allow }
+    internal static bool Allowed(string text, string source) => Inspect(text,source,false)==Decision.Allow;
+
+    internal static Decision Inspect(string text, string source, bool rich)
     {
         if (string.IsNullOrWhiteSpace(source) || Excluded.Contains(source) ||
-            text.Length > (rich ? 10_000_000 : MaxChars) || string.IsNullOrWhiteSpace(text) || text.Contains('\0')) return false;
-        try { return !Secret.IsMatch(text) && !ContainsCard(text); }
-        catch (RegexMatchTimeoutException) { return false; }
+            text.Length > (rich ? 10_000_000 : MaxChars) || string.IsNullOrWhiteSpace(text) || text.Contains('\0')) return Decision.Reject;
+        try
+        {
+            if (Secret.IsMatch(text)) return Decision.Reject;
+            return ContainsCard(text) ? Decision.CardPattern : Decision.Allow;
+        }
+        catch (RegexMatchTimeoutException) { return Decision.Reject; }
     }
 
     static bool ContainsCard(string text)
