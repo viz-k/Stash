@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Security.Cryptography;
@@ -7,7 +7,7 @@ namespace ClipboardManager.Storage;
 
 internal sealed class Blobs(string root)
 {
-    static string Hash(byte[] data) => Convert.ToHexString(SHA256.HashData(data));
+    internal static string Hash(byte[]? data) => data==null ? "" : Convert.ToHexString(SHA256.HashData(data));
 
     public string Save(byte[]? data)
     {

@@ -1,9 +1,10 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Threading;
 using System.Windows;
 using ClipboardManager.Storage;
 using ClipboardManager.UI;
+using ClipboardManager.Platform;
 
 namespace ClipboardManager;
 
@@ -12,9 +13,10 @@ internal static class Program
     [STAThread]
     public static int Main(string[] args)
     {
+        bool background=args is [StartupRegistration.Argument];
         bool demo = args is ["--demo"];
         using var mutex = new Mutex(true, @"Local\ClipboardManager.Text." + (demo ? "Demo" : "Main"), out bool first);
-        if (!first) { MessageBox.Show("Clipboard is running. Open history from the tray."); return 2; }
+        if (!first) { if(!background) MessageBox.Show("Clipboard is running. Open history from the tray."); return 2; }
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         var folder = demo ? Directory.CreateTempSubdirectory("HistoryDemo-").FullName :
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"ClipboardManager","data");
@@ -38,9 +40,9 @@ internal static class Program
                     store.Capture(item.Text,item.Source,now-item.Minutes*60000L).GetAwaiter().GetResult();
                 store.Save("paused","1").GetAwaiter().GetResult();
             }
-            using var popup = new Popup(store);
+            using var popup = new Popup(store,demo ? null : StartupRegistration.CurrentUser());
             app.MainWindow = popup;
-            popup.Start();
+            popup.Start(background);
             return app.Run();
         }
         catch (Exception)

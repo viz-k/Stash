@@ -1,0 +1,36 @@
+<Window x:ClassModifier="internal" x:Class="ClipboardManager.UI.PrivacyWindow"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Title="Privacy and storage" Width="504" Height="600" Background="{DynamicResource Surface}" Foreground="{DynamicResource Ink}" MinWidth="380" MinHeight="360"
+ WindowStartupLocation="CenterOwner" ShowInTaskbar="False" FontFamily="Segoe UI" FontSize="14"
+ Loaded="RefreshUsage">
+ <Border Background="{DynamicResource Surface}" Padding="18">
+ <DockPanel>
+  <Button DockPanel.Dock="Bottom" HorizontalAlignment="Right" Margin="0,12,0,0" Content="Done" IsCancel="True"/>
+  <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+   <StackPanel>
+    <TextBlock FontSize="16" FontWeight="SemiBold" Text="Excluded apps"/>
+    <TextBlock Margin="0,4,0,10" TextWrapping="Wrap" Text="Skip new copies from these processes. Enter a name such as notepad.exe. Existing history stays unchanged."/>
+    <DockPanel>
+     <Button DockPanel.Dock="Right" Name="AddApp" Content="Add" Click="Edit"/>
+     <TextBox Name="ProcessName" VerticalContentAlignment="Center" Padding="6,4" MaxLength="259"
+       AutomationProperties.Name="Process name" KeyDown="NameKey"/>
+    </DockPanel>
+    <ListBox Name="Apps" Height="112" BorderBrush="{DynamicResource Line}" Margin="0,8" SelectionChanged="Selected" AutomationProperties.Name="Excluded apps"/>
+    <DockPanel>
+     <Button Name="RemoveApp" DockPanel.Dock="Right" Click="Edit" Content="Remove" IsEnabled="False"/>
+     <Button Name="Defaults" HorizontalAlignment="Left" Margin="0" Click="Edit" Content="Add default exclusions"/>
+    </DockPanel>
+    <TextBlock Name="Status" Foreground="{DynamicResource Accent}" Margin="0,6,0,0" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+    <TextBlock Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,8,0,14" Text="Sensitive text checks can miss passwords, codes and images. Pause capture before copying secrets."/>
+    <DockPanel>
+     <Button DockPanel.Dock="Right" Name="Refresh" Content="Refresh" Click="RefreshUsage"/>
+     <TextBlock FontSize="16" VerticalAlignment="Center" FontWeight="SemiBold" Text="Local storage"/>
+    </DockPanel>
+    <TextBlock Name="UsageText" Margin="0,6,0,0" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+    <TextBlock Foreground="{DynamicResource Muted}" Margin="0,4,0,0" TextWrapping="Wrap" Text="Items expire in seven days unless pinned or in a collection."/>
+   </StackPanel>
+  </ScrollViewer>
+ </DockPanel>
+ </Border>
+</Window>

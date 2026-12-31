@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.ComponentModel;
 using System.IO;
 using System.Windows.Media.Imaging;
@@ -35,8 +35,10 @@ internal sealed class Desktop : IDisposable
     public event Action<string>? Notice;
     internal event Action<string>? CaptureStatus;
 
-    public Desktop()
+    readonly Func<AppExclusions> currentExclusions;
+    public Desktop(Func<AppExclusions>? exclusions=null)
     {
+        currentExclusions=exclusions ?? (()=>AppExclusions.Defaults);
         window.AddHook(Message);
         if (self == 0 || excluded == 0 || history == 0 || cloud == 0 || !AddClipboardFormatListener(window.Handle))
             throw new Win32Exception();
@@ -117,6 +119,8 @@ internal sealed class Desktop : IDisposable
                 { CaptureStatus?.Invoke("unknown or local owner"); return; }
                 using var process = Process.GetProcessById((int)pid);
                 source = process.ProcessName;
+                if(currentExclusions().Blocks(source))
+                { CaptureStatus?.Invoke("excluded application"); return; }
                 if (IsClipboardFormatAvailable(13))
                 {
                     var text=ReadText();
@@ -219,6 +223,11 @@ internal sealed class Desktop : IDisposable
     }
 
     public static nint Foreground => GetForegroundWindow();
+    internal static void RestoreFocus(nint target)
+    {
+        if (target!=0 && Foreground!=target) SetForegroundWindow(target);
+    }
+
     public static uint ClipboardSequence => GetClipboardSequenceNumber();
     public Task Paste(string text,nint destination,Action hide) => Paste(new Content(text),destination,hide);
 

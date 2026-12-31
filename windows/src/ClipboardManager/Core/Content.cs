@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Text;
 using System.Globalization;
@@ -12,14 +12,14 @@ internal sealed record Content(string Text, byte[]? Html = null, byte[]? Rtf = n
     public long Size => 2L*Text.Length + (Html?.Length ?? 0) + (Rtf?.Length ?? 0)
         + (Png?.Length ?? 0) + (Dib?.Length ?? 0);
 
-    internal Content? ForStorage(string source)
+    internal Content? ForStorage(string source,AppExclusions? apps=null)
     {
-        if (!Policy.Allowed(IsImage && Text.Length == 0 ? "Image" : Text,source)) return null;
+        if (!Policy.Allowed(IsImage && Text.Length == 0 ? "Image" : Text,source,apps)) return null;
         Policy.Decision Check(byte[]? bytes)
         {
             if (bytes == null) return Policy.Decision.Allow;
             if (bytes.Length > 10_000_000) throw new InvalidDataException();
-            return Policy.Inspect(Encoding.UTF8.GetString(bytes).TrimEnd('\0'),source,true);
+            return Policy.Inspect(Encoding.UTF8.GetString(bytes).TrimEnd('\0'),source,true,apps);
         }
         var html=Check(Html);
         var rtf=Check(Rtf);

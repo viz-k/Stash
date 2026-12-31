@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Linq;
@@ -19,7 +19,7 @@ namespace ClipboardManager.UI;
 internal partial class Popup : Window, IDisposable
 {
     readonly History store;
-    readonly Desktop desktop = new();
+    readonly Desktop desktop;
     readonly Forms.NotifyIcon tray = new() { Icon = System.Drawing.SystemIcons.Application };
     readonly Forms.ToolStripMenuItem pauseItem = new();
     readonly ObservableCollection<Entry> entries = [];
@@ -32,20 +32,22 @@ internal partial class Popup : Window, IDisposable
     Filter filter;
     string message = "";
 
-    public Popup(History store)
+    readonly StartupRegistration? startup;
+    readonly TrayRecents recentMenu;
+
+    public Popup(History store,StartupRegistration? startup=null)
     {
         this.store = store;
+        desktop=new Desktop(()=>store.Exclusions);
+        this.startup=startup;
         InitializeComponent();
         PlainDefault.IsChecked = store.Setting("plain").GetAwaiter().GetResult()=="1";
         Rows.ItemsSource = entries;
+        Rows.CommandBindings.Add(new CommandBinding(ApplicationCommands.Undo,
+            (sender,args)=>{ args.Handled=true; Undo(sender,args); },
+            (_,args)=>{ args.CanExecute=lastRemoved!=0; args.Handled=true; }));
         EnableCommands();
-        if (SystemParameters.HighContrast)
-        {
-            Resources["Surface"] = Resources["CanvasBrush"] = SystemColors.WindowBrush;
-            Resources["Ink"] = Resources["Muted"] = Resources["Accent"] = SystemColors.WindowTextBrush;
-            Resources["Selection"] = Resources["Hover"] = SystemColors.WindowBrush;
-            Resources["Line"] = SystemColors.WindowTextBrush;
-        }
+        InitializeTheme();
         desktop.Pause(store.Setting("paused").GetAwaiter().GetResult() == "1");
         desktop.Open += Open;
         desktop.Notice += Notify;
@@ -61,7 +63,11 @@ internal partial class Popup : Window, IDisposable
         tray.ContextMenuStrip.Items.Add("Open history",null,(_,_) => Open(0));
         pauseItem.Click += (_,_) => ChangePause();
         tray.ContextMenuStrip.Items.Add(pauseItem);
-        tray.ContextMenuStrip.Items.Add("Settings",null,(_,_) => { Open(0); Preferences.Visibility = Visibility.Visible; });
+        recentMenu=new TrayRecents(store,CopyRecent);
+        tray.ContextMenuStrip.Items.Add(recentMenu);
+        TrayPreviews.IsChecked=store.Setting("trayRecents").GetAwaiter().GetResult()=="1";
+        recentMenu.ShowPreviews(TrayPreviews.IsChecked==true);
+        tray.ContextMenuStrip.Items.Add("Settings",null,(_,_) => { Open(0); FiltersPanel.Visibility=Visibility.Collapsed; Preferences.Visibility = Visibility.Visible; });
         tray.ContextMenuStrip.Items.Add("Exit",null,(_,_) => Quit());
         tray.DoubleClick += (_,_) => Open(0);
         cleanup.Tick += (_,_) => { cleanup.Stop(); Schedule(); if (IsVisible) Refresh(); };
@@ -72,16 +78,17 @@ internal partial class Popup : Window, IDisposable
         UpdateStatus();
     }
 
-    public void Start()
+    public void Start(bool background=false)
     {
         tray.Visible = true;
         Schedule();
-        Open(0);
+        if(!background) Open(0);
+        else if(message.Length!=0) Notify(message);
     }
 
     internal void Open(nint target)
     {
-        if (exiting) return;
+        if (exiting || OwnedWindows.OfType<Window>().Any(w=>w.IsVisible)) return;
         if (target != new WindowInteropHelper(this).Handle) destination = target;
         if (!IsVisible)
         {
@@ -103,12 +110,20 @@ internal partial class Popup : Window, IDisposable
 
     internal void Dismiss()
     {
+        var target=IsActive ? destination : 0;
+        HidePopup();
+        Desktop.RestoreFocus(target);
+    }
+
+    void HidePopup()
+    {
         Hide();
         destination = 0;
         revision++;
         debounce.Stop();
         entries.Clear();
         Preferences.Visibility = Visibility.Collapsed;
+        FiltersPanel.Visibility = Visibility.Collapsed;
     }
 
     void UpdateStatus()
@@ -161,6 +176,94 @@ internal partial class Popup : Window, IDisposable
         catch { Notify("Cleanup failed. Expired entries remain hidden."); }
     }
 
+    string selectedSource="";
+    bool populating;
+    long collectionId;
+    bool HasCriteria => collectionId!=0 || PinnedOnly.IsChecked==true || selectedSource.Length!=0 || DayBox.SelectedDate.HasValue;
+
+    void ClearSearch(object sender,RoutedEventArgs e) { Search.Clear(); Search.Focus(); }
+
+    async void ToggleFilters(object sender,RoutedEventArgs e)
+    {
+        Preferences.Visibility=Visibility.Collapsed;
+        if(FiltersPanel.IsVisible)
+        {
+            FiltersPanel.Visibility=Visibility.Collapsed;
+            Search.Focus();
+            return;
+        }
+        FiltersPanel.Visibility=Visibility.Visible;
+        try
+        {
+            var sources=await store.Sources();
+            await LoadCollections();
+            if(!FiltersPanel.IsVisible || exiting) return;
+            populating=true;
+            SourceBox.Items.Clear();
+            SourceBox.Items.Add(new ComboBoxItem { Content="All apps",Tag="" });
+            int index=0;
+            foreach(var source in sources)
+            {
+                var row=new ComboBoxItem { Content=Entry.DisplayName(source),Tag=source };
+                SourceBox.Items.Add(row);
+                if(source.Equals(selectedSource,StringComparison.OrdinalIgnoreCase)) index=SourceBox.Items.Count-1;
+            }
+            if(index==0 && selectedSource.Length!=0)
+                index=SourceBox.Items.Add(new ComboBoxItem {Content=Entry.DisplayName(selectedSource),Tag=selectedSource});
+            SourceBox.SelectedIndex=index;
+            SourceBox.Focus();
+        }
+        catch { Notify("Unable to load filters."); }
+        finally { populating=false; }
+    }
+
+    async Task LoadCollections()
+    {
+        var groups=await store.Collections();
+        populating=true;
+        try
+        {
+            CollectionBox.Items.Clear();
+            CollectionBox.Items.Add(new ComboBoxItem {Content="All collections",Tag=0L});
+            CollectionBox.SelectedIndex=0;
+            foreach(var group in groups)
+            {
+                var index=CollectionBox.Items.Add(new ComboBoxItem {Content=group.Name,Tag=group.Id});
+                if(group.Id==collectionId) CollectionBox.SelectedIndex=index;
+            }
+            collectionId=(long)((ComboBoxItem)CollectionBox.SelectedItem).Tag;
+            FiltersButton.Content=HasCriteria ? "Filters •" : "Filters";
+        }
+        finally { populating=false; }
+    }
+
+    void CriteriaChanged(object sender,RoutedEventArgs e)
+    {
+        if(populating || !IsInitialized) return;
+        collectionId=(CollectionBox.SelectedItem as ComboBoxItem)?.Tag as long? ?? 0;
+        selectedSource=(SourceBox.SelectedItem as ComboBoxItem)?.Tag as string ?? "";
+        FiltersButton.Content=HasCriteria ? "Filters •" : "Filters";
+        debounce.Stop();
+        entries.Clear();
+        Refresh();
+    }
+
+    void ClearFilters(object sender,RoutedEventArgs e)
+    {
+        populating=true;
+        SourceBox.SelectedIndex=SourceBox.Items.Count>0 ? 0 : -1;
+        DayBox.SelectedDate=null;
+        CollectionBox.SelectedIndex=CollectionBox.Items.Count>0 ? 0 : -1;
+        collectionId=0;
+        PinnedOnly.IsChecked=false;
+        selectedSource="";
+        FiltersButton.Content="Filters";
+        populating=false;
+        if(AllTab.IsChecked!=true) AllTab.IsChecked=true;
+        else Refresh();
+        Search.Focus();
+    }
+
     void FilterChanged(object sender,RoutedEventArgs e)
     {
         if (!IsInitialized) return;
@@ -169,18 +272,19 @@ internal partial class Popup : Window, IDisposable
         Refresh();
     }
 
-    void Refresh() => Load(false);
-    async void Load(bool append)
+    void Refresh(long? select=null) => Load(false,select);
+    async void Load(bool append,long? select=null)
     {
         if (exiting || !IsVisible || (append && (fetching || !more || entries.Count == 0))) return;
         int version = ++revision;
         fetching = true;
         try
         {
-            var page = await store.Page(Search.Text,append ? entries[^1].Id : long.MaxValue,filter);
+            var page = await store.Page(Search.Text,append ? entries[^1].Id : long.MaxValue,filter,selectedSource,DayBox.SelectedDate,PinnedOnly.IsChecked==true,collectionId);
             if (version != revision || exiting || !IsVisible) return;
             more = page.Count == History.PageSize;
-            long? selected = (Rows.SelectedItem as Entry)?.Id;
+            bool restoreList=Rows.IsKeyboardFocusWithin;
+            long? selected = select ?? (Rows.SelectedItem as Entry)?.Id;
             if (!append) entries.Clear();
             foreach (var entry in page) entries.Add(entry);
             if (!append && entries.Count > 0)
@@ -188,7 +292,8 @@ internal partial class Popup : Window, IDisposable
                 Rows.SelectedItem = entries.FirstOrDefault(e=>e.Id == selected) ?? entries[0];
                 Rows.ScrollIntoView(Rows.SelectedItem);
             }
-            Empty.Text = entries.Count > 0 ? "" : Search.Text.Length > 0 || filter != Filter.All ? "No matching items." : "Copy something to start your history.";
+            if (!append && restoreList) FocusSelection();
+            Empty.Text = entries.Count > 0 ? "" : Search.Text.Length > 0 || filter != Filter.All || HasCriteria ? "No matching items." : "Copy something to start your history.";
             EnableCommands();
         }
         catch { Notify("Unable to load history."); }
@@ -199,6 +304,7 @@ internal partial class Popup : Window, IDisposable
     {
         if (!IsInitialized) return;
         Placeholder.Visibility = Search.Text.Length == 0 ? Visibility.Visible : Visibility.Hidden;
+        ClearQuery.Visibility=Search.Text.Length==0 ? Visibility.Collapsed : Visibility.Visible;
         revision++;
         entries.Clear();
         debounce.Stop();
@@ -213,7 +319,8 @@ internal partial class Popup : Window, IDisposable
     void EnableCommands()
     {
         var entry = Rows.SelectedItem as Entry;
-        PasteButton.IsEnabled = DeleteButton.IsEnabled = entry!=null;
+        PinButton.Content=entry?.Pinned==true ? "Unpin" : "Pin";
+        PinButton.IsEnabled = PasteButton.IsEnabled = DeleteButton.IsEnabled = entry!=null;
         Alternate.IsEnabled = entry!=null && !entry.IsImage;
         var plain = PlainDefault.IsChecked==true && entry?.IsImage!=true;
         PrimaryLabel.Text=plain ? "Plain text" : "Paste";
@@ -244,9 +351,20 @@ internal partial class Popup : Window, IDisposable
         catch { image.ToolTip="Thumbnail unavailable"; }
     }
 
+    void FocusSelection()
+    {
+        if(Rows.SelectedItem==null) { Rows.Focus(); return; }
+        Rows.ScrollIntoView(Rows.SelectedItem);
+        Rows.UpdateLayout();
+        if(Rows.ItemContainerGenerator.ContainerFromItem(Rows.SelectedItem) is ListBoxItem row) row.Focus();
+        else Rows.Focus();
+    }
+
+    bool previewing;
     async void PreviewSelected(object sender,RoutedEventArgs e)
     {
-        if (Rows.SelectedItem is not Entry entry) return;
+        if (previewing || Rows.SelectedItem is not Entry entry) return;
+        previewing=true;
         try
         {
             var item=await store.Fetch(entry.Id,plain:!entry.IsImage);
@@ -260,36 +378,52 @@ internal partial class Popup : Window, IDisposable
             }
             else view=new TextBox { Text=item.Text, IsReadOnly=true, TextWrapping=TextWrapping.Wrap,
                 FontSize=16, Padding=new Thickness(16), VerticalScrollBarVisibility=ScrollBarVisibility.Auto };
-            if (exiting || !IsVisible || !ReferenceEquals(Rows.SelectedItem,entry)) return;
+            // An import refresh can replace the row object without changing its immutable content.
+            if (exiting || !IsVisible || !IsActive || Rows.SelectedItem is not Entry current || current.Id!=entry.Id) return;
             var dialog=new Window { Title=entry.AppName+"   ·   "+(entry.IsImage ? entry.Dimensions : "Text preview"),
                 Width=Width*0.9, Height=Height*0.9, Owner=this, WindowStartupLocation=WindowStartupLocation.CenterOwner,
                 ShowInTaskbar=false, Content=view };
-            dialog.PreviewKeyDown+=(_,key)=>{ if(key.Key==Key.Escape) dialog.Close(); };
+            dialog.Loaded+=(_,_)=>view.Focus();
+            dialog.PreviewKeyDown+=(_,key)=>{ if(key.Key==Key.Escape) { key.Handled=true; dialog.Close(); } };
             dialog.ShowDialog();
+            if(!exiting && IsVisible && IsActive) FocusSelection();
         }
         catch { Notify("Preview unavailable. The original may be missing or damaged."); }
+        finally { previewing=false; }
     }
     void Selection(object sender, SelectionChangedEventArgs e) => EnableCommands();
     void Keys(object sender,KeyEventArgs e)
     {
-        if (e.Key == Key.Escape)
+        // Keep native editing in search, including Space, Delete and Ctrl+Z.
+        if(e.IsRepeat && (e.Key==Key.Escape || e.Key==Key.Enter ||
+            (Rows.IsKeyboardFocusWithin && e.Key is Key.Delete or Key.Space) ||
+            (Keyboard.Modifiers==ModifierKeys.Control && e.Key is Key.P or Key.F)))
         {
-            if (Preferences.IsVisible) Preferences.Visibility = Visibility.Collapsed;
-            else if (Search.Text.Length != 0) Search.Clear();
+            e.Handled=true;
+            return;
+        }
+        if (e.Key==Key.F && Keyboard.Modifiers==ModifierKeys.Control) ToggleFilters(sender,e);
+        else if (e.Key == Key.Escape)
+        {
+            if(CollectionBox.IsDropDownOpen || SourceBox.IsDropDownOpen || DayBox.IsDropDownOpen) return;
+            if (FiltersPanel.IsVisible) { FiltersPanel.Visibility=Visibility.Collapsed; Search.Focus(); }
+            else if (Preferences.IsVisible) { Preferences.Visibility = Visibility.Collapsed; Search.Focus(); }
+            else if (Search.Text.Length != 0) ClearSearch(sender,e);
             else Dismiss();
         }
         else if (Shortcut.IsKeyboardFocused && e.Key == Key.Enter) SaveShortcut(sender,e);
+        else if (e.Key==Key.P && Keyboard.Modifiers==ModifierKeys.Control && !Shortcut.IsKeyboardFocused) PinSelected(sender,e);
         else if (!(Rows.IsKeyboardFocusWithin || Search.IsKeyboardFocused)) return;
         else if (e.Key is Key.Up or Key.Down && entries.Count > 0)
         {
             Rows.SelectedIndex = Math.Clamp(Rows.SelectedIndex + (e.Key == Key.Down ? 1 : -1),0,entries.Count-1);
-            Rows.ScrollIntoView(Rows.SelectedItem);
-            Rows.Focus();
+            FocusSelection();
             if (Rows.SelectedIndex >= entries.Count-4) Load(true);
         }
-        else if (e.Key == Key.Enter) PasteSelected(Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) ? Alternate : PasteButton,e);
+        else if (e.Key == Key.Enter && Keyboard.Modifiers is ModifierKeys.None or ModifierKeys.Shift)
+            PasteSelected(Keyboard.Modifiers==ModifierKeys.Shift ? Alternate : PasteButton,e);
         else if (e.Key == Key.Space && Rows.IsKeyboardFocusWithin) PreviewSelected(sender,e);
-        else if (e.Key == Key.Delete && Rows.IsKeyboardFocusWithin) DeleteSelected(sender,e);
+        else if (e.Key == Key.Delete && Keyboard.Modifiers==ModifierKeys.None && Rows.IsKeyboardFocusWithin) DeleteSelected(sender,e);
         else return;
         e.Handled = true;
     }
@@ -322,10 +456,39 @@ internal partial class Popup : Window, IDisposable
             var value = await store.Fetch(entry.Id,plain);
             if (!CanWrite()) return;
             if (value == null) { Refresh(); return; }
-            await desktop.Paste(value,target,Dismiss,CanWrite);
+            await desktop.Paste(value,target,HidePopup,CanWrite);
         }
         catch { Notify("Paste could not finish. Check the clipboard and try again."); }
         finally { pasting = false; }
+    }
+
+    async void PinSelected(object sender,RoutedEventArgs e)
+    {
+        if (Rows.SelectedItem is not Entry entry) return;
+        if(entry.Pinned && !entry.Collected && !ConfirmExpiry(this,entry)) return;
+        try
+        {
+            if(!await store.SetPinned(entry.Id,!entry.Pinned)) Notify("Entry no longer available.");
+            Schedule();
+            Refresh();
+        }
+        catch { Notify("Could not change the pin."); }
+    }
+
+    internal static bool ConfirmExpiry(Window owner,Entry entry) =>
+        entry.Created>DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()-Policy.Week ||
+        MessageBox.Show(owner,"This item is at least seven days old. Removing its last protection will permanently delete it. Continue?",
+            "Remove protection",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)==MessageBoxResult.Yes;
+
+    async void ManageCollections(object sender,RoutedEventArgs e)
+    {
+        try
+        {
+            new CollectionEditor(store,Rows.SelectedItem as Entry) {Owner=this}.ShowDialog();
+            await LoadCollections();
+        }
+        catch { Notify("Could not load collections."); }
+        if(!exiting) { Schedule(); Refresh(); Search.Focus(); }
     }
 
     async void DeleteSelected(object sender,RoutedEventArgs e)
@@ -336,6 +499,7 @@ internal partial class Popup : Window, IDisposable
             await store.Delete(entry.Id);
             if (exiting) return;
             lastRemoved = entry.Id;
+            CommandManager.InvalidateRequerySuggested();
             undoTimer.Stop();
             undoTimer.Start();
             UndoButton.Visibility = Visibility.Visible;
@@ -350,6 +514,7 @@ internal partial class Popup : Window, IDisposable
     {
         undoTimer.Stop();
         lastRemoved = 0;
+        CommandManager.InvalidateRequerySuggested();
         UndoButton.Visibility = Visibility.Collapsed;
         if (message == "Entry deleted.") message = "";
         UpdateStatus();
@@ -362,17 +527,41 @@ internal partial class Popup : Window, IDisposable
         try
         {
             if (!await store.Undo(id)) Notify("Undo period ended.");
-            Refresh();
+            Schedule();
+            Refresh(id);
         }
         catch { Notify("Could not undo deletion."); }
     }
 
-    async void ClearHistory(object sender,RoutedEventArgs e)
+    void OpenData(object sender,RoutedEventArgs e)
     {
-        if (MessageBox.Show(this,"Permanently delete all clipboard history on this PC, including images and formatted text?","Clear history",
-            MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No) != MessageBoxResult.Yes) return;
-        try { await store.Clear(); EndUndo(); Refresh(); }
-        catch { Notify("Could not clear history."); }
+        var dialog=new DataWindow(this,store);
+        tray.ContextMenuStrip!.Enabled=false;
+        try { dialog.ShowDialog(); }
+        finally { tray.ContextMenuStrip!.Enabled=true; }
+        if(dialog.ResetCompleted) { Quit(); return; }
+        if(exiting) return;
+        if(dialog.Cleared) EndUndo();
+        if(dialog.Changed) { Schedule(); Refresh(); }
+        DataButton.Focus();
+    }
+
+    internal async Task<bool> ResetLocalData()
+    {
+        bool paused=desktop.Paused;
+        desktop.Pause(true);
+        try
+        {
+            bool cleaned=await store.DeleteAll();
+            if(startup!=null)
+            {
+                var state=startup.State();
+                if(state==StartupState.Unavailable || state==StartupState.Registered && !startup.Set(false))
+                    cleaned=false;
+            }
+            return cleaned;
+        }
+        catch { desktop.Pause(paused); throw; }
     }
 
     void TogglePause(object sender,RoutedEventArgs e) => ChangePause();
@@ -393,8 +582,18 @@ internal partial class Popup : Window, IDisposable
         catch { Notify("Shortcut changed for this session only."); }
     }
 
-    void ToggleOptions(object sender,RoutedEventArgs e) =>
+    void OpenPrivacy(object sender,RoutedEventArgs e)
+    {
+        var dialog=new PrivacyWindow(store,this);
+        dialog.ShowDialog();
+        if(!exiting && IsVisible) ((Button)sender).Focus();
+    }
+
+    void ToggleOptions(object sender,RoutedEventArgs e)
+    {
+        FiltersPanel.Visibility=Visibility.Collapsed;
         Preferences.Visibility = Preferences.IsVisible ? Visibility.Collapsed : Visibility.Visible;
+    }
     void DragHeader(object sender,MouseButtonEventArgs e)
     {
         if (e.OriginalSource == sender && e.LeftButton == MouseButtonState.Pressed) DragMove();
@@ -407,6 +606,7 @@ internal partial class Popup : Window, IDisposable
     public void Dispose()
     {
         exiting = true;
+        Microsoft.Win32.SystemEvents.UserPreferenceChanged-=SystemThemeChanged;
         cleanup.Stop(); debounce.Stop(); undoTimer.Stop();
         desktop.Dispose();
         tray.ContextMenuStrip?.Dispose();

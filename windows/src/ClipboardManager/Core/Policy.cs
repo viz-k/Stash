@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Text.RegularExpressions;
 
@@ -16,12 +16,18 @@ internal record Entry(long Id, string Preview, string Source, long Created, int 
     public bool IsCode => !IsLink && (Preview.Contains("=>") || Preview.Contains("();") ||
         Preview.Contains(";\n") || Preview.Contains(";\r") ||
         Preview.TrimStart().StartsWith("def ",StringComparison.Ordinal));
-    public string AppName => Source.ToLowerInvariant() switch
+    public bool Pinned { get; init; }
+    public bool Collected { get; init; }
+    public string Query { get; init; } = "";
+    internal static readonly Dictionary<string,string> Names=new(StringComparer.OrdinalIgnoreCase)
     {
-        "msedge" => "Microsoft Edge", "chrome" => "Google Chrome", "code" => "Visual Studio Code",
-        "windowsterminal" => "Windows Terminal", "notepad" => "Notepad", "winword" => "Word",
-        "outlook" => "Outlook", "excel" => "Excel", _ => string.IsNullOrWhiteSpace(Source) ? "Unknown" : Source
+        ["msedge"]="Microsoft Edge", ["chrome"]="Google Chrome", ["code"]="Visual Studio Code",
+        ["windowsterminal"]="Windows Terminal", ["notepad"]="Notepad", ["winword"]="Word",
+        ["outlook"]="Outlook", ["excel"]="Excel"
     };
+    public static string DisplayName(string source) => Names.TryGetValue(source,out var name) ? name :
+        string.IsNullOrWhiteSpace(source) ? "Unknown" : source;
+    public string AppName => DisplayName(Source);
     public string Age
     {
         get
@@ -47,19 +53,17 @@ internal static class Policy
 {
     internal const long Week = 168L * 3600000;
     internal const int MaxChars = 5_000_000;
-    static readonly HashSet<string> Excluded = new(StringComparer.OrdinalIgnoreCase)
-        { "1Password", "Bitwarden", "KeePass", "KeePassXC" };
     static readonly Regex Secret = new(
         @"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----|(?:sk-|gh[pousr]_|github_pat_|AIza|xox[baprs]-)[\w-]{12,}|(?:AKIA|ASIA)[A-Z0-9]{16}|(?:api[_-]?key|access[_-]?token|password)\s*[:=]\s*\S+",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking,
         TimeSpan.FromMilliseconds(400));
 
     internal enum Decision { Reject, CardPattern, Allow }
-    internal static bool Allowed(string text, string source) => Inspect(text,source,false)==Decision.Allow;
+    internal static bool Allowed(string text, string source,AppExclusions? apps=null) => Inspect(text,source,false,apps)==Decision.Allow;
 
-    internal static Decision Inspect(string text, string source, bool rich)
+    internal static Decision Inspect(string text, string source, bool rich,AppExclusions? apps=null)
     {
-        if (string.IsNullOrWhiteSpace(source) || Excluded.Contains(source) ||
+        if ((apps ?? AppExclusions.Defaults).Blocks(source) ||
             text.Length > (rich ? 10_000_000 : MaxChars) || string.IsNullOrWhiteSpace(text) || text.Contains('\0')) return Decision.Reject;
         try
         {
