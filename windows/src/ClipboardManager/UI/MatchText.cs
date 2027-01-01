@@ -34,11 +34,10 @@ internal sealed class MatchText : TextBlock
             while((index=value.IndexOf(query,start,StringComparison.OrdinalIgnoreCase))>=0)
             {
                 if(index>start) block.Inlines.Add(new Run(value[start..index]));
-                block.Inlines.Add(new Run(value.Substring(index,query.Length))
-                {
-                    Background=SystemParameters.HighContrast ? SystemColors.HighlightBrush : Brushes.LemonChiffon,
-                    Foreground=SystemParameters.HighContrast ? SystemColors.HighlightTextBrush : Brushes.Black
-                });
+                var match=new Run(value.Substring(index,query.Length));
+                match.SetResourceReference(TextElement.BackgroundProperty,"MatchBackground");
+                match.SetResourceReference(TextElement.ForegroundProperty,"MatchForeground");
+                block.Inlines.Add(match);
                 start=index+query.Length;
             }
         }

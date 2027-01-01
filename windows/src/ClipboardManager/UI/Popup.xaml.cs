@@ -41,6 +41,10 @@ internal partial class Popup : Window, IDisposable
         desktop=new Desktop(()=>store.Exclusions);
         this.startup=startup;
         InitializeComponent();
+        SizeChanged+=FitPanels;
+        Footer.SizeChanged+=FitPanels;
+        Feedback.SizeChanged+=FitPanels;
+        Feedback.IsVisibleChanged+=(_,_)=>FitPanels();
         PlainDefault.IsChecked = store.Setting("plain").GetAwaiter().GetResult()=="1";
         Rows.ItemsSource = entries;
         Rows.CommandBindings.Add(new CommandBinding(ApplicationCommands.Undo,
@@ -78,12 +82,46 @@ internal partial class Popup : Window, IDisposable
         UpdateStatus();
     }
 
+    void FitPanels(object? sender=null,SizeChangedEventArgs? args=null)
+    {
+        // Reserve the search bar, tabs, window border and one full history row.
+        double notice=Feedback.IsVisible ? Feedback.ActualHeight+8 : 0;
+        PanelViewport.MaxHeight=Math.Max(44,ActualHeight-58-41-2-60-Footer.ActualHeight-notice);
+    }
+
     public void Start(bool background=false)
     {
         tray.Visible = true;
         Schedule();
         if(!background) Open(0);
         else if(message.Length!=0) Notify(message);
+    }
+
+    internal void Reveal()
+    {
+        if(exiting) return;
+        var dialog=OwnedWindows.OfType<Window>().LastOrDefault(w=>w.IsVisible);
+        if(dialog!=null)
+        {
+            if(dialog.WindowState==WindowState.Minimized) dialog.WindowState=WindowState.Normal;
+            dialog.Activate();
+            return;
+        }
+        destination=0;
+        if(IsVisible) CenterPopup();
+        Open(0);
+    }
+
+    void CenterPopup()
+    {
+        if(WindowState!=WindowState.Normal) WindowState=WindowState.Normal;
+        if(PopupPlacement.Center(new WindowInteropHelper(this).Handle)) return;
+        var screen=Forms.Screen.FromPoint(Forms.Cursor.Position).WorkingArea;
+        var dpi=VisualTreeHelper.GetDpi(this);
+        Width=Math.Min(820,screen.Width/dpi.DpiScaleX);
+        Height=Math.Min(600,screen.Height/dpi.DpiScaleY);
+        Left=(screen.Left+screen.Width/2.0)/dpi.DpiScaleX-Width/2;
+        Top=(screen.Top+screen.Height/2.0)/dpi.DpiScaleY-Height/2;
     }
 
     internal void Open(nint target)
@@ -94,13 +132,9 @@ internal partial class Popup : Window, IDisposable
         {
             Search.Clear();
             Show();
-            var screen = Forms.Screen.FromPoint(Forms.Cursor.Position).WorkingArea;
-            var dpi = VisualTreeHelper.GetDpi(this);
-            Width = Math.Min(820,screen.Width/dpi.DpiScaleX);
-            Height = Math.Min(600,screen.Height/dpi.DpiScaleY);
-            Left = (screen.Left + screen.Width/2.0)/dpi.DpiScaleX - Width/2;
-            Top = (screen.Top + screen.Height/2.0)/dpi.DpiScaleY - Height/2;
+            CenterPopup();
         }
+        else if(WindowState==WindowState.Minimized) CenterPopup();
         Activate();
         Search.Focus();
         Search.SelectAll();

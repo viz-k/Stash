@@ -64,13 +64,21 @@ internal partial class DataWindow : Window
             export ? "Export backup" : "Merge backup")) return;
         try
         {
-            FileDialog dialog=export ? new SaveFileDialog {FileName=$"Stash-{DateTime.Now:yyyyMMdd-HHmmss}.stash",OverwritePrompt=true}
-                : new OpenFileDialog {CheckFileExists=true};
-            dialog.Filter="Stash backup (*.stash)|*.stash";
-            dialog.DefaultExt=".stash";
+            var dialog=BackupPicker(export);
             if(dialog.ShowDialog(this)==true) await RunTransfer(export,dialog.FileName);
         }
         catch { Report.Text="Unable to open this location. Choose a local file."; }
+    }
+
+    internal static FileDialog BackupPicker(bool export)
+    {
+        FileDialog dialog=export ? new SaveFileDialog {FileName=$"Stash-{DateTime.Now:yyyyMMdd-HHmmss}.stash",OverwritePrompt=true}
+            : new OpenFileDialog {CheckFileExists=true};
+        dialog.Title=export ? "Export Stash backup" : "Import Stash backup";
+        dialog.Filter="Stash backup (*.stash)|*.stash";
+        dialog.DefaultExt=".stash";
+        dialog.AddToRecent=false;
+        return dialog;
     }
 
     internal async Task RunTransfer(bool export,string path)
@@ -89,18 +97,26 @@ internal partial class DataWindow : Window
             else
             {
                 Report.Text="Checking and merging backup…";
-                var result=await store.Import(path,request.Token);
+                var progress=new Progress<(long Read,long Total)>(value=>
+                {
+                    if(cancellation!=request || request.IsCancellationRequested) return;
+                    Activity.IsIndeterminate=false;
+                    Activity.Value=100d*value.Read/value.Total;
+                    Report.Text=$"Merging backup… {value.Read:N0} of {value.Total:N0} checked";
+                });
+                var result=await store.Import(path,request.Token,progress);
                 Changed=true;
                 Report.Text=$"{result.Added:N0} added · {result.Matched:N0} matched · {result.Expired:N0} expired · {result.Filtered:N0} filtered";
             }
         }
         catch(OperationCanceledException) { Report.Text="Cancelled. No changes saved."; }
+        catch(StorageFullException) { Report.Text="Storage is full. Free space on the history drive and retry the backup."; }
         catch
         {
             Report.Text=export ? "Backup failed. Check free space, permissions and stored media." :
                 "Import failed. Check the backup version, integrity, available space and permissions.";
         }
-        finally { cancellation=null; SetBusy(false); }
+        finally { cancellation=null; SetBusy(false); Activity.IsIndeterminate=true; }
     }
 
     async void Remove(object sender,RoutedEventArgs e)

@@ -8,7 +8,7 @@ using System.Windows.Media.Imaging;
 
 namespace ClipboardManager.Storage;
 
-internal sealed partial class History(string path, TimeProvider clock) : IAsyncDisposable
+internal sealed partial class History(string path, TimeProvider clock,Func<string,Database>? openDatabase=null) : IAsyncDisposable
 {
     readonly ConcurrentExclusiveSchedulerPair workers = new(TaskScheduler.Default, 1);
     readonly Blobs blobs = new(path+".media");
@@ -21,7 +21,7 @@ internal sealed partial class History(string path, TimeProvider clock) : IAsyncD
 
     internal Task Open() => Task.Factory.StartNew(() =>
     {
-        database = new Database(path);
+        database = openDatabase?.Invoke(path) ?? new Database(path);
         var db = database;
         switch (db.Scalar("PRAGMA user_version"))
         {
@@ -36,7 +36,7 @@ internal sealed partial class History(string path, TimeProvider clock) : IAsyncD
                     db.Run("PRAGMA user_version=1");
                     db.Run("COMMIT");
                 }
-                catch { db.Run("ROLLBACK"); throw; }
+                catch { db.RollbackIfActive(); throw; }
                 break;
             case "1": break;
             case "2": case "3": break;
@@ -55,7 +55,7 @@ internal sealed partial class History(string path, TimeProvider clock) : IAsyncD
                 db.Run("PRAGMA user_version=2");
                 db.Run("COMMIT");
             }
-            catch { db.Run("ROLLBACK"); throw; }
+            catch { db.RollbackIfActive(); throw; }
         }
         if (db.Scalar("PRAGMA user_version") == "2") AddOrganization(db);
         exclusions=AppExclusions.Load(db.Scalar("SELECT value FROM settings WHERE name='excludedApps'"));
@@ -102,7 +102,7 @@ internal sealed partial class History(string path, TimeProvider clock) : IAsyncD
             db.Run("INSERT INTO formats VALUES(last_insert_rowid(),?,?,?,?,?,?)",htmlId,rtfId,pngId,thumbId,width,height);
             if(!inTransaction) db.Run("COMMIT");
         }
-        catch { if(!inTransaction) db.Run("ROLLBACK"); throw; }
+        catch { if(!inTransaction) db.RollbackIfActive(); throw; }
     }
 
     internal Task<Content?> Fetch(long id,bool plain=false) => Work<Content?>(db =>

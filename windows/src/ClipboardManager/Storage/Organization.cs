@@ -29,7 +29,7 @@ internal sealed partial class History
             db.Run("PRAGMA user_version=3");
             db.Run("COMMIT");
         }
-        catch { db.Run("ROLLBACK"); throw; }
+        catch { db.RollbackIfActive(); throw; }
     }
 
     static void Expire(Database db,long cutoff) =>
@@ -76,7 +76,7 @@ internal sealed partial class History
         {
             if(db.Scalar("SELECT 1 FROM history WHERE id=? AND deleted IS NULL AND (created>? OR pinned OR collected)",id,cutoff)==null)
             {
-                db.Run("ROLLBACK");
+                db.RollbackIfActive();
                 return false;
             }
             change(db);
@@ -84,7 +84,7 @@ internal sealed partial class History
             expired=db.Scalar("SELECT changes()")=="1";
             db.Run("COMMIT");
         }
-        catch { db.Run("ROLLBACK"); throw; }
+        catch { db.RollbackIfActive(); throw; }
         if(expired) blobs.Collect(db);
         return true;
     });

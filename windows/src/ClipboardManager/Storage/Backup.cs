@@ -57,7 +57,8 @@ internal sealed partial class History
         return ids;
     }
 
-    internal Task<ImportResult> Import(string fileName,CancellationToken cancel=default) => Work(db=>
+    internal Task<ImportResult> Import(string fileName,CancellationToken cancel=default,
+        IProgress<(long Read,long Total)>? progress=null) => Work(db=>
     {
         using var file=new FileStream(fileName,FileMode.Open,FileAccess.Read,FileShare.Read);
         BackupFile.Verify(file,cancel);
@@ -71,9 +72,15 @@ internal sealed partial class History
         try
         {
             var groups=MergeGroups(db,manifest.Collections,cancel);
+            long nextReport=0;
             for(long i=0;i<manifest.Count;i++)
             {
                 cancel.ThrowIfCancellationRequested();
+                if(progress!=null && i>0 && Environment.TickCount64>=nextReport)
+                {
+                    progress.Report((i,manifest.Count));
+                    nextReport=Environment.TickCount64+150;
+                }
                 var header=BackupFile.Metadata<ClipHeader>(reader);
                 if(header.Created<0 || header.Created>now || string.IsNullOrWhiteSpace(header.Source) ||
                     header.Source.Length>255 || header.Source.IndexOfAny(Path.GetInvalidFileNameChars())>=0 ||
@@ -108,7 +115,7 @@ internal sealed partial class History
         }
         catch
         {
-            db.Run("ROLLBACK");
+            db.RollbackIfActive();
             blobs.Collect(db);
             throw;
         }
@@ -126,7 +133,7 @@ internal sealed partial class History
             db.Run("DELETE FROM settings");
             db.Run("COMMIT");
         }
-        catch { db.Run("ROLLBACK"); throw; }
+        catch { db.RollbackIfActive(); throw; }
         exclusions=AppExclusions.Defaults;
         try
         {

@@ -13,10 +13,22 @@ internal static class Program
     [STAThread]
     public static int Main(string[] args)
     {
-        bool background=args is [StartupRegistration.Argument];
-        bool demo = args is ["--demo"];
-        using var mutex = new Mutex(true, @"Local\ClipboardManager.Text." + (demo ? "Demo" : "Main"), out bool first);
-        if (!first) { if(!background) MessageBox.Show("Clipboard is running. Open history from the tray."); return 2; }
+        bool demo=Array.IndexOf(args,"--demo")>=0;
+        bool background=Array.IndexOf(args,StartupRegistration.Argument)>=0;
+        var instance=@"Local\ClipboardManager.Text." + (demo ? "Demo" : "Main");
+        using var mutex = new Mutex(true,instance,out bool first);
+        if(!first)
+        {
+            if(background) return 0;
+            if(EventWaitHandle.TryOpenExisting(instance+".Show",out var running))
+            {
+                using(running) running.Set();
+                return 0;
+            }
+            MessageBox.Show("Another version of Stash is running. Exit it from the tray before opening this version.");
+            return 2;
+        }
+        using var show=new EventWaitHandle(false,EventResetMode.AutoReset,instance+".Show");
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         var folder = demo ? Directory.CreateTempSubdirectory("HistoryDemo-").FullName :
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"ClipboardManager","data");
@@ -42,8 +54,14 @@ internal static class Program
             }
             using var popup = new Popup(store,demo ? null : StartupRegistration.CurrentUser());
             app.MainWindow = popup;
-            popup.Start(background);
-            return app.Run();
+            var listener=ThreadPool.RegisterWaitForSingleObject(show,(_,_)=>
+                popup.Dispatcher.InvokeAsync(popup.Reveal),null,Timeout.Infinite,false);
+            try
+            {
+                app.Startup+=(_,_)=>popup.Start(background);
+                return app.Run();
+            }
+            finally { listener.Unregister(null); }
         }
         catch (Exception)
         {

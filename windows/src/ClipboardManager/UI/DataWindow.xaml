@@ -23,7 +23,7 @@
      <TextBlock Text="Remove data" FontSize="17" FontWeight="SemiBold" Margin="0,12,0,5"/>
      <TextBlock TextWrapping="Wrap" Text="Clear history keeps pins and collections. Delete all also resets settings and exits Stash. Neither action deletes exported backups or clears the Windows clipboard."/>
      <WrapPanel Margin="0,12,0,0">
-      <Button Content="Clear history…" Margin="0,0,6,0" Click="Remove"/>
+      <Button Name="ClearOrdinary" Content="Clear history…" Margin="0,0,6,0" Click="Remove"/>
       <Button Name="Reset" Content="Delete all local data…" Click="Remove"/>
      </WrapPanel>
     </StackPanel>

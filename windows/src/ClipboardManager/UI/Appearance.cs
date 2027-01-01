@@ -49,8 +49,14 @@ internal partial class Popup
 
     void ApplyTheme()
     {
-        bool high=SystemParameters.HighContrast;
-        bool dark=!high && (Appearance.SelectedIndex==1 || Appearance.SelectedIndex==2 && SystemDark());
+        ApplyPalette(SystemParameters.HighContrast,Appearance.SelectedIndex==2 && SystemDark());
+    }
+
+    internal void ApplyPalette(bool high,bool systemDark)
+    {
+        bool dark=!high && (Appearance.SelectedIndex==1 || Appearance.SelectedIndex==2 && systemDark);
+        Resources["MatchBackground"]=high ? SystemColors.HighlightBrush : Brushes.LemonChiffon;
+        Resources["MatchForeground"]=high ? SystemColors.HighlightTextBrush : Brushes.Black;
         var palette=dark ? darkBrushes : lightBrushes;
         for(int i=0;i<brushNames.Length;i++)
             Resources[brushNames[i]]=high ? i is 0 or 1 or 6 or 7 ? SystemColors.WindowBrush : SystemColors.WindowTextBrush : palette[i];

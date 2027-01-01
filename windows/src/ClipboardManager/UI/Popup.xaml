@@ -97,14 +97,16 @@
    </StackPanel>
    <Button HorizontalAlignment="Right" Margin="0,0,14,0" VerticalAlignment="Center" FontSize="13" x:Name="PauseButton" Click="TogglePause" Style="{StaticResource Quiet}"/>
   </Grid>
-  <WrapPanel x:Name="FiltersPanel" Grid.Row="2" Visibility="Collapsed" Margin="18,8">
+  <ScrollViewer Grid.Row="2" Name="PanelViewport" Focusable="False" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+  <Grid>
+  <WrapPanel x:Name="FiltersPanel" Visibility="Collapsed" Margin="18,8">
    <ComboBox x:Name="SourceBox" Width="180" Margin="0,2,8,2" Padding="6,4" AutomationProperties.Name="Source application" SelectionChanged="CriteriaChanged"/>
    <DatePicker x:Name="DayBox" Width="156" Margin="0,2,8,2" AutomationProperties.Name="Date copied" SelectedDateChanged="CriteriaChanged"/>
    <ComboBox x:Name="CollectionBox" Width="180" Margin="0,2,8,2" Padding="6,4" AutomationProperties.Name="Collection" SelectionChanged="CriteriaChanged"/>
    <CheckBox x:Name="PinnedOnly" VerticalAlignment="Center" Margin="4,0,10,0" Foreground="{DynamicResource Ink}" Content="Pinned" Checked="CriteriaChanged" Unchecked="CriteriaChanged"/>
    <Button x:Name="ResetFilters" Content="Clear filters" Click="ClearFilters"/>
   </WrapPanel>
-  <StackPanel x:Name="Preferences" Grid.Row="2" Visibility="Collapsed" Margin="18,8" IsVisibleChanged="SettingsVisibility">
+  <StackPanel x:Name="Preferences" Visibility="Collapsed" Margin="18,8" IsVisibleChanged="SettingsVisibility">
    <WrapPanel>
    <TextBlock Text="Shortcut" VerticalAlignment="Center" Foreground="{DynamicResource Muted}"/>
    <TextBox x:Name="Shortcut" Width="130" Margin="8,0,0,0" VerticalContentAlignment="Center" Padding="6,3" AutomationProperties.Name="Shortcut" ToolTip="Ctrl or Alt, optional Shift, then a letter or digit"/>
@@ -127,6 +129,8 @@
    </WrapPanel>
    <TextBlock Name="AboutText" Visibility="Collapsed" Margin="0,6,0,0" FontSize="13" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" AutomationProperties.LiveSetting="Polite"/>
   </StackPanel>
+  </Grid>
+  </ScrollViewer>
   <Grid Grid.Row="3">
    <ListBox x:Name="Rows" Style="{x:Null}" BorderThickness="0" Background="Transparent" Foreground="{DynamicResource Ink}" Padding="0,6,0,0"
      ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.ScrollChanged="Scrolled" VirtualizingPanel.VirtualizationMode="Recycling"
@@ -219,7 +223,7 @@
    <Button x:Name="UndoButton" DockPanel.Dock="Right" Visibility="Collapsed" Content="Undo" ToolTip="Undo deletion from the list (Ctrl+Z)" Click="Undo"/>
    <TextBlock x:Name="Status" TextWrapping="Wrap" Foreground="{DynamicResource Accent}" VerticalAlignment="Center"/>
   </DockPanel>
-  <Border Grid.Row="5" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="14,7">
+  <Border Name="Footer" Grid.Row="5" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="14,7">
    <DockPanel TextElement.FontSize="13">
     <Button DockPanel.Dock="Right" x:Name="DeleteButton" Style="{StaticResource Quiet}" Content="Delete" Click="DeleteSelected"/>
     <WrapPanel>
